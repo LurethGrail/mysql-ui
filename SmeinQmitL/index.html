@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MySQL Query Tool</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0a0a0a;
+    --surface:   #111111;
+    --panel:     #161616;
+    --border:    #2a2a2a;
+    --border-hi: #3a3a3a;
+    --accent:    #00ff88;
+    --accent-dim:#00cc6a;
+    --accent-bg: rgba(0,255,136,0.06);
+    --red:       #ff4444;
+    --yellow:    #ffcc00;
+    --blue:      #4488ff;
+    --text:      #e0e0e0;
+    --text-dim:  #666;
+    --text-mid:  #999;
+    --font:      'JetBrains Mono', 'Fira Code', monospace;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; overflow: hidden; }
+
+  /* ── LAYOUT ── */
+  .app { display: grid; grid-template-rows: 40px 1fr; height: 100vh; }
+
+  .titlebar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 16px; gap: 16px;
+    user-select: none;
+  }
+  .titlebar-logo { color: var(--accent); font-weight: 700; font-size: 12px; letter-spacing: 2px; }
+  .titlebar-sep { color: var(--border-hi); }
+  .conn-indicator {
+    display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-dim);
+  }
+  .conn-dot { width: 6px; height: 6px; background: var(--red); }
+  .conn-dot.connected { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  .conn-label { color: var(--text-dim); }
+  .conn-label.connected { color: var(--accent); }
+
+  .main { display: grid; grid-template-columns: 280px 1fr 280px; overflow: hidden; }
+
+  /* ── PANELS ── */
+  .panel {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .panel:last-child { border-right: none; border-left: 1px solid var(--border); }
+
+  .panel-header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .panel-title { font-size: 10px; font-weight: 600; letter-spacing: 2px; color: var(--text-mid); text-transform: uppercase; }
+  .panel-body { flex: 1; overflow-y: auto; padding: 20px; }
+  .panel-body::-webkit-scrollbar { width: 4px; }
+  .panel-body::-webkit-scrollbar-track { background: transparent; }
+  .panel-body::-webkit-scrollbar-thumb { background: var(--border-hi); }
+
+  /* ── CONNECTION PANEL ── */
+  .field-group { margin-bottom: 16px; }
+  .field-label { font-size: 10px; color: var(--text-dim); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px; }
+  .field-input {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    padding: 7px 10px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .field-input:focus { border-color: var(--accent); }
+  .field-input::placeholder { color: var(--text-dim); }
+  .field-row { display: grid; grid-template-columns: 1fr 72px; gap: 8px; }
+
+  .btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-family: var(--font);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    padding: 8px 14px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.15s;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { border-color: var(--border-hi); color: var(--text); }
+  .btn-primary {
+    border-color: var(--accent);
+    color: var(--accent);
+    width: 100%;
+    justify-content: center;
+    margin-top: 4px;
+  }
+  .btn-primary:hover { background: var(--accent-bg); }
+  .btn-danger:hover { border-color: var(--red); color: var(--red); }
+  .btn-sm { padding: 4px 8px; font-size: 10px; }
+  .btn-icon { padding: 4px 7px; font-size: 14px; line-height: 1; }
+
+  .section-title {
+    font-size: 10px; color: var(--text-dim); letter-spacing: 1px;
+    text-transform: uppercase; margin: 16px 0 8px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* DB tree */
+  .db-item {
+    padding: 5px 8px;
+    cursor: pointer;
+    color: var(--text-mid);
+    font-size: 12px;
+    display: flex; align-items: center; gap: 6px;
+    border: 1px solid transparent;
+    margin-bottom: 2px;
+  }
+  .db-item:hover { background: var(--surface); color: var(--text); border-color: var(--border); }
+  .db-item.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+  .db-icon { font-size: 11px; opacity: 0.6; }
+  .table-list { padding-left: 12px; }
+  .table-item {
+    padding: 3px 8px;
+    cursor: pointer;
+    color: var(--text-dim);
+    font-size: 11px;
+    display: flex; align-items: center; gap: 6px;
+    border: 1px solid transparent;
+    margin-bottom: 1px;
+  }
+  .table-item:hover { color: var(--text-mid); }
+  .table-item:hover .table-select-btn { display: inline-flex; }
+  .table-select-btn { display: none; margin-left: auto; }
+
+  /* ── TERMINAL PANEL ── */
+  .terminal-area { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+
+  .terminal-output {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 20px 12px;
+    font-size: 12px;
+    line-height: 1.7;
+  }
+  .terminal-output::-webkit-scrollbar { width: 4px; }
+  .terminal-output::-webkit-scrollbar-thumb { background: var(--border-hi); }
+
+  .t-line { margin-bottom: 2px; }
+  .t-prompt { color: var(--accent); }
+  .t-cmd { color: var(--text); }
+  .t-result { color: var(--text-mid); }
+  .t-error { color: var(--red); }
+  .t-info { color: var(--blue); }
+  .t-success { color: var(--accent); }
+  .t-warn { color: var(--yellow); }
+  .t-timestamp { color: var(--text-dim); font-size: 10px; }
+
+  /* Table output */
+  .t-table { margin: 6px 0; overflow-x: auto; }
+  .t-table table { border-collapse: collapse; white-space: nowrap; }
+  .t-table th {
+    background: var(--surface); color: var(--accent);
+    border: 1px solid var(--border);
+    padding: 3px 10px; font-size: 11px; font-weight: 600; text-align: left;
+  }
+  .t-table td {
+    border: 1px solid var(--border);
+    padding: 3px 10px; font-size: 11px; color: var(--text-mid);
+  }
+  .t-table tr:hover td { background: var(--surface); }
+
+  .terminal-input-row {
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    padding: 14px 20px;
+    display: flex; align-items: flex-start; gap: 10px;
+    flex-shrink: 0;
+    margin: 0 0 16px 0;
+  }
+  .t-input-prompt { color: var(--accent); padding-top: 2px; flex-shrink: 0; }
+  #cmdInput {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    resize: none;
+    line-height: 1.5;
+    min-height: 22px;
+    max-height: 120px;
+  }
+  .input-actions { display: flex; gap: 6px; align-items: center; padding-top: 1px; flex-shrink: 0; }
+
+  /* ── BLOCKS PANEL ── */
+  .block-add-form {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .block-add-form.hidden { display: none; }
+
+  .block-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    margin-bottom: 8px;
+    overflow: hidden;
+  }
+  .block-card:hover { border-color: var(--border-hi); }
+  .block-card-header {
+    padding: 8px 10px;
+    display: flex; align-items: center; gap: 8px;
+    cursor: pointer;
+  }
+  .block-card-header:hover { background: rgba(255,255,255,0.02); }
+  .block-name { font-size: 12px; font-weight: 600; color: var(--text); flex: 1; }
+  .block-desc { font-size: 10px; color: var(--text-dim); flex: 1; }
+  .block-preview {
+    padding: 0 10px 8px;
+    font-size: 10px; color: var(--text-dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .block-actions { display: flex; gap: 4px; }
+  .block-tag {
+    font-size: 9px; padding: 2px 5px; border: 1px solid var(--border);
+    color: var(--text-dim); letter-spacing: 1px;
+  }
+
+  /* ── DIVIDER ── */
+  .resizer { width: 3px; background: var(--border); cursor: col-resize; flex-shrink: 0; }
+  .resizer:hover { background: var(--accent); }
+
+  /* ── STATUS BAR ── */
+  .statusbar {
+    grid-column: 1/-1;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 14px; gap: 16px;
+    height: 22px; font-size: 10px; color: var(--text-dim); flex-shrink: 0;
+  }
+  .status-item { display: flex; align-items: center; gap: 5px; }
+  .status-accent { color: var(--accent); }
+
+  /* ── MISC ── */
+  .empty-state { text-align: center; padding: 30px 10px; color: var(--text-dim); font-size: 11px; line-height: 2; }
+  .empty-state .icon { font-size: 28px; margin-bottom: 8px; }
+
+  .tag { display: inline-block; font-size: 9px; padding: 2px 5px; border: 1px solid var(--border); color: var(--text-dim); letter-spacing: 1px; text-transform: uppercase; }
+
+  /* Modal */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7); z-index: 100;
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--border-hi);
+    padding: 20px; width: 420px; max-width: 90vw;
+  }
+  .modal-title { font-size: 12px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 16px; color: var(--accent); }
+  .modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+  /* Scrollbar global */
+  * { scrollbar-width: thin; scrollbar-color: var(--border-hi) transparent; }
+
+  /* Cursor blink in terminal */
+  @keyframes blink { 50% { opacity: 0; } }
+  .cursor-blink { animation: blink 1s step-end infinite; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TITLEBAR -->
+  <div class="titlebar">
+    <span class="titlebar-logo">// mysql-ui</span>
+    <span class="titlebar-sep">|</span>
+    <div class="conn-indicator">
+      <div class="conn-dot" id="connDot"></div>
+      <span class="conn-label" id="connLabel">Not connected</span>
+    </div>
+    <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+      <span id="dbActiveLabel" style="font-size:10px;color:var(--text-dim);"></span>
+    </div>
+  </div>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <!-- LEFT: Connection + Schema -->
+    <div class="panel" id="leftPanel">
+      <div class="panel-header">
+        <span class="panel-title">Connection</span>
+        <button class="btn btn-sm btn-danger" id="disconnectBtn" style="display:none" onclick="disconnect()">Disconnect</button>
+      </div>
+      <div class="panel-body">
+
+        <!-- Connection Form -->
+        <div id="connForm">
+          <div class="field-group">
+            <div class="field-label">Host</div>
+            <input class="field-input" id="cfHost" type="text" value="localhost" placeholder="127.0.0.1">
+          </div>
+          <div class="field-group">
+            <div class="field-row">
+              <div>
+                <div class="field-label">Port</div>
+                <input class="field-input" id="cfPort" type="text" value="3306">
+              </div>
+              <div>
+                <div class="field-label">Timeout</div>
+                <input class="field-input" id="cfTimeout" type="text" value="10">
+              </div>
+            </div>
+          </div>
+          <div class="field-group">
+            <div class="field-label">User</div>
+            <input class="field-input" id="cfUser" type="text" value="root" placeholder="root">
+          </div>
+          <div class="field-group">
+            <div class="field-label">Password</div>
+            <input class="field-input" id="cfPass" type="password" placeholder="••••••••">
+          </div>
+          <div class="field-group">
+            <div class="field-label">Database <span style="color:var(--text-dim)">(optional)</span></div>
+            <input class="field-input" id="cfDb" type="text" placeholder="my_database">
+          </div>
+          <button class="btn btn-primary" onclick="connect()">▶ Connect</button>
+        </div>
+
+        <!-- Schema Tree (hidden until connected) -->
+        <div id="schemaTree" style="display:none">
+          <div class="section-title">Databases</div>
+          <div id="dbList"></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- CENTER: Terminal -->
+    <div style="display:flex;flex-direction:column;overflow:hidden;flex:1;">
+      <div class="panel-header" style="background:var(--surface);border-bottom:1px solid var(--border);border-right:1px solid var(--border);">
+        <span class="panel-title">Query Terminal</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm" onclick="clearTerminal()">Clear</button>
+          <button class="btn btn-sm" onclick="exportResults()">Export</button>
+        </div>
+      </div>
+      <div class="terminal-area" style="flex:1;overflow:hidden;border-right:1px solid var(--border);display:flex;flex-direction:column;">
+        <div class="terminal-input-row">
+          <span class="t-input-prompt" id="termPrompt">mysql&gt;</span>
+          <textarea id="cmdInput" rows="1" placeholder="Enter SQL or command…" onkeydown="handleInput(event)" oninput="autoResize(this)"></textarea>
+          <div class="input-actions">
+            <button class="btn btn-sm btn-primary" onclick="runCommand()" title="Run (Ctrl+Enter)">▶ Run</button>
+          </div>
+        </div>
+        <div class="terminal-output" id="termOutput">
+          <div class="t-line"><span class="t-info">MySQL Query Tool v1.0 — dark, fast, minimal.</span></div>
+          <div class="t-line"><span class="t-result">Connect to a server on the left to get started.</span></div>
+          <div class="t-line t-result">Type <span class="t-accent" style="color:var(--accent)">help</span> for a list of commands.</div>
+          <div class="t-line t-result" style="margin-top:6px;">─────────────────────────────────────</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Blocks -->
+    <div class="panel" style="border-left:1px solid var(--border);border-right:none;">
+      <div class="panel-header" style="flex-direction:column;align-items:flex-start;gap:8px;padding:12px 14px 10px;">
+        <span class="panel-title">Bausteine</span>
+        <button class="btn btn-sm btn-primary" style="width:100%;margin-top:0;" onclick="toggleAddBlock()" id="addBlockToggle">+ Neu</button>
+      </div>
+      <div class="panel-body">
+
+        <!-- Add Block Form -->
+        <div class="block-add-form hidden" id="blockAddForm">
+          <div class="field-group">
+            <div class="field-label">Name</div>
+            <input class="field-input" id="bName" type="text" placeholder="z.B. List Users">
+          </div>
+          <div class="field-group">
+            <div class="field-label">Beschreibung <span style="color:var(--text-dim)">(optional)</span></div>
+            <input class="field-input" id="bDesc" type="text" placeholder="Was macht dieser Baustein?">
+          </div>
+          <div class="field-group">
+            <div class="field-label">SQL / Command</div>
+            <textarea class="field-input" id="bCmd" rows="4" placeholder="SELECT * FROM users LIMIT 10;" style="resize:vertical;"></textarea>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:4px;">
+            <button class="btn btn-primary" style="flex:1" onclick="saveBlock()">✓ Speichern</button>
+            <button class="btn" onclick="toggleAddBlock()">✕</button>
+          </div>
+        </div>
+
+        <!-- Block list -->
+        <div id="blockList">
+          <div class="empty-state" id="blockEmpty">
+            <div class="icon">⬡</div>
+            <div>Noch keine Bausteine.</div>
+            <div>Klicke <em style="color:var(--text-mid)">+ Neu</em> um einen zu erstellen.</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Edit Block -->
+<div class="modal-overlay" id="editModal">
+  <div class="modal">
+    <div class="modal-title">Baustein bearbeiten</div>
+    <div class="field-group">
+      <div class="field-label">Name</div>
+      <input class="field-input" id="eName" type="text">
+    </div>
+    <div class="field-group">
+      <div class="field-label">Beschreibung</div>
+      <input class="field-input" id="eDesc" type="text">
+    </div>
+    <div class="field-group">
+      <div class="field-label">SQL / Command</div>
+      <textarea class="field-input" id="eCmd" rows="5" style="resize:vertical;"></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeEdit()">Abbrechen</button>
+      <button class="btn btn-primary" onclick="updateBlock()">Speichern</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let state = {
+  connected: false,
+  host: '', port: 3306, user: '', password: '', database: '',
+  currentDb: null,
+  history: [],
+  historyIndex: -1,
+  blocks: JSON.parse(localStorage.getItem('mysql_blocks') || '[]'),
+  databases: [],
+  lastResults: null,
+  editingBlockId: null,
+  proxyUrl: 'http://localhost:3388'
+};
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+window.onload = () => {
+  renderBlocks();
+  printLine('result', '💡 Tipp: Starte den Proxy-Server mit:');
+  printLine('info', '   node proxy.js');
+  printLine('result', '   (liegt neben dieser index.html)');
+  printLine('result', '─────────────────────────────────────');
+};
+
+// ─── TERMINAL ────────────────────────────────────────────────────────────────
+function printLine(type, text, raw = false) {
+  const out = document.getElementById('termOutput');
+  const div = document.createElement('div');
+  div.className = 't-line';
+  if (raw) {
+    div.innerHTML = text;
+  } else {
+    const span = document.createElement('span');
+    span.className = `t-${type}`;
+    span.textContent = text;
+    div.appendChild(span);
+  }
+  out.appendChild(div);
+  out.scrollTop = out.scrollHeight;
+}
+
+function printPromptLine(cmd) {
+  const out = document.getElementById('termOutput');
+  const div = document.createElement('div');
+  div.className = 't-line';
+  const ts = new Date().toLocaleTimeString('de-DE', { hour12: false });
+  div.innerHTML = `<span class="t-timestamp">[${ts}]</span> <span class="t-prompt">${state.currentDb ? state.currentDb : 'mysql'}&gt;</span> <span class="t-cmd">${escHtml(cmd)}</span>`;
+  out.appendChild(div);
+  out.scrollTop = out.scrollHeight;
+}
+
+function printTable(columns, rows) {
+  if (!columns || columns.length === 0) return;
+  const div = document.createElement('div');
+  div.className = 't-line t-table';
+  let html = '<table>';
+  html += '<tr>' + columns.map(c => `<th>${escHtml(String(c))}</th>`).join('') + '</tr>';
+  rows.forEach(row => {
+    html += '<tr>' + columns.map(c => `<td>${row[c] === null ? '<span style="color:var(--text-dim)">NULL</span>' : escHtml(String(row[c]))}</td>`).join('') + '</tr>';
+  });
+  html += '</table>';
+  div.innerHTML = html;
+  document.getElementById('termOutput').appendChild(div);
+  document.getElementById('termOutput').scrollTop = 999999;
+}
+
+function clearTerminal() {
+  document.getElementById('termOutput').innerHTML = '';
+  printLine('result', '─── Terminal geleert ───');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ─── INPUT HANDLING ───────────────────────────────────────────────────────────
+function handleInput(e) {
+  const input = document.getElementById('cmdInput');
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    runCommand();
+  } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey) {
+    // single line: run on enter
+    if (!input.value.includes('\n')) {
+      e.preventDefault();
+      runCommand();
+    }
+  } else if (e.key === 'ArrowUp' && input.selectionStart === 0) {
+    e.preventDefault();
+    navigateHistory(-1);
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    navigateHistory(1);
+  }
+}
+
+function navigateHistory(dir) {
+  if (state.history.length === 0) return;
+  state.historyIndex = Math.max(-1, Math.min(state.history.length - 1, state.historyIndex + dir));
+  const input = document.getElementById('cmdInput');
+  input.value = state.historyIndex >= 0 ? state.history[state.history.length - 1 - state.historyIndex] : '';
+  autoResize(input);
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+function runCommand() {
+  const input = document.getElementById('cmdInput');
+  const cmd = input.value.trim();
+  if (!cmd) return;
+  input.value = '';
+  autoResize(input);
+  state.historyIndex = -1;
+  state.history.push(cmd);
+  printPromptLine(cmd);
+  executeCommand(cmd);
+}
+
+// ─── COMMAND EXECUTION ────────────────────────────────────────────────────────
+async function executeCommand(cmd) {
+  const lower = cmd.toLowerCase().trim();
+
+  // Built-in commands
+  if (lower === 'help') return showHelp();
+  if (lower === 'clear') return clearTerminal();
+  if (lower === 'status') return showStatus();
+  if (lower.startsWith('use ')) {
+    const db = cmd.split(/\s+/)[1];
+    return switchDatabase(db);
+  }
+
+  if (!state.connected) {
+    printLine('error', '✗ Nicht verbunden. Verbinde dich zuerst mit einem Server.');
+    return;
+  }
+
+  // Send to proxy
+  try {
+    const res = await fetch(`${state.proxyUrl}/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        host: state.host, port: state.port,
+        user: state.user, password: state.password,
+        database: state.currentDb || state.database,
+        query: cmd
+      })
+    });
+    const data = await res.json();
+    if (data.error) {
+      printLine('error', `✗ ${data.error}`);
+    } else {
+      handleQueryResult(data, cmd);
+    }
+  } catch (e) {
+    printLine('error', `✗ Proxy nicht erreichbar: ${e.message}`);
+    printLine('warn', '  Starte den Proxy-Server: node proxy.js');
+  }
+}
+
+function handleQueryResult(data, cmd) {
+  const lower = cmd.toLowerCase().trim();
+
+  if (Array.isArray(data.rows)) {
+    state.lastResults = data;
+    if (data.rows.length === 0) {
+      printLine('result', '(0 Zeilen zurückgegeben)');
+    } else {
+      printTable(data.columns, data.rows);
+      printLine('success', `✓ ${data.rows.length} Zeile${data.rows.length !== 1 ? 'n' : ''} (${data.time}ms)`);
+    }
+
+    // Update schema tree after USE or SHOW
+    if (lower.startsWith('show databases')) {
+      updateDatabaseList(data.rows, data.columns[0]);
+    }
+    if (lower.startsWith('show tables')) {
+      updateTableList(data.rows, data.columns[0]);
+    }
+  } else {
+    // Non-SELECT (INSERT, UPDATE, DELETE, CREATE, etc.)
+    printLine('success', `✓ OK — ${data.affectedRows ?? 0} Zeile(n) betroffen (${data.time}ms)`);
+    if (data.insertId) printLine('result', `   Insert ID: ${data.insertId}`);
+  }
+}
+
+function showHelp() {
+  const lines = [
+    ['info',    '─── Verfügbare Befehle ──────────────────'],
+    ['result',  'help                  Zeigt diese Hilfe'],
+    ['result',  'clear                 Terminal leeren'],
+    ['result',  'status                Verbindungsstatus'],
+    ['result',  'use <database>        Datenbank wechseln'],
+    ['result',  'show databases        Alle Datenbanken'],
+    ['result',  'show tables           Tabellen der aktiven DB'],
+    ['result',  'desc <table>          Struktur einer Tabelle'],
+    ['result',  'SELECT ...            SQL-Abfrage'],
+    ['info',    '─────────────────────────────────────────'],
+    ['result',  'Ctrl+Enter oder Enter: Befehl ausführen'],
+    ['result',  '↑ / ↓: History'],
+  ];
+  lines.forEach(([t, l]) => printLine(t, l));
+}
+
+function showStatus() {
+  if (!state.connected) {
+    printLine('error', '✗ Nicht verbunden');
+    return;
+  }
+  printLine('success', `✓ Verbunden mit ${state.user}@${state.host}:${state.port}`);
+  if (state.currentDb) printLine('result', `  Aktive Datenbank: ${state.currentDb}`);
+}
+
+async function switchDatabase(db) {
+  if (!state.connected) { printLine('error', '✗ Nicht verbunden'); return; }
+  state.currentDb = db;
+  state.database = db;
+  document.getElementById('termPrompt').textContent = `${db}>`;
+  document.getElementById('dbActiveLabel').textContent = `DB: ${db}`;
+  printLine('success', `✓ Gewechselt zu Datenbank: ${db}`);
+  executeCommand('SHOW TABLES');
+  highlightActiveDb(db);
+}
+
+// ─── CONNECTION ───────────────────────────────────────────────────────────────
+async function connect() {
+  state.host     = document.getElementById('cfHost').value.trim() || 'localhost';
+  state.port     = parseInt(document.getElementById('cfPort').value) || 3306;
+  state.user     = document.getElementById('cfUser').value.trim() || 'root';
+  state.password = document.getElementById('cfPass').value;
+  state.database = document.getElementById('cfDb').value.trim();
+  state.currentDb = state.database || null;
+
+  printLine('info', `▶ Verbinde mit ${state.user}@${state.host}:${state.port}…`);
+
+  try {
+    const res = await fetch(`${state.proxyUrl}/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        host: state.host, port: state.port,
+        user: state.user, password: state.password,
+        database: state.database
+      })
+    });
+    const data = await res.json();
+    if (data.error) {
+      printLine('error', `✗ Verbindung fehlgeschlagen: ${data.error}`);
+      return;
+    }
+    setConnected(true);
+    printLine('success', `✓ Verbunden! MySQL ${data.version || ''}`);
+    if (state.database) {
+      printLine('result', `  Datenbank: ${state.database}`);
+      document.getElementById('termPrompt').textContent = `${state.database}>`;
+      document.getElementById('dbActiveLabel').textContent = `DB: ${state.database}`;
+    }
+    // Load databases
+    executeCommand('SHOW DATABASES');
+  } catch (e) {
+    printLine('error', `✗ Proxy nicht erreichbar: ${e.message}`);
+    printLine('warn', '  Stelle sicher, dass der Proxy läuft: node proxy.js');
+  }
+}
+
+function disconnect() {
+  setConnected(false);
+  state.currentDb = null;
+  state.databases = [];
+  document.getElementById('termPrompt').textContent = 'mysql>';
+  document.getElementById('dbActiveLabel').textContent = '';
+  document.getElementById('schemaTree').style.display = 'none';
+  document.getElementById('connForm').style.display = '';
+  printLine('warn', '○ Verbindung getrennt.');
+}
+
+function setConnected(val) {
+  state.connected = val;
+  document.getElementById('connDot').className = 'conn-dot' + (val ? ' connected' : '');
+  document.getElementById('connLabel').className = 'conn-label' + (val ? ' connected' : '');
+  document.getElementById('connLabel').textContent = val
+    ? `${state.user}@${state.host}:${state.port}`
+    : 'Not connected';
+  document.getElementById('disconnectBtn').style.display = val ? '' : 'none';
+  if (val) {
+    document.getElementById('connForm').style.display = 'none';
+    document.getElementById('schemaTree').style.display = '';
+  }
+}
+
+// ─── SCHEMA TREE ─────────────────────────────────────────────────────────────
+function updateDatabaseList(rows, col) {
+  state.databases = rows.map(r => r[col]);
+  const list = document.getElementById('dbList');
+  list.innerHTML = '';
+  state.databases.forEach(db => {
+    const div = document.createElement('div');
+    div.className = 'db-item' + (db === state.currentDb ? ' active' : '');
+    div.id = `db-${db}`;
+    div.innerHTML = `<span class="db-icon" id="arrow-${db}">▸</span><span>${escHtml(db)}</span>`;
+    div.onclick = () => {
+      const sub = document.getElementById(`tables-${db}`);
+      const arrow = document.getElementById(`arrow-${db}`);
+      const isOpen = sub && sub.style.display !== 'none';
+      if (isOpen) {
+        sub.style.display = 'none';
+        if (arrow) arrow.textContent = '▸';
+      } else {
+        sub.style.display = '';
+        if (arrow) arrow.textContent = '▾';
+        switchDatabase(db);
+      }
+    };
+    list.appendChild(div);
+    const tableDiv = document.createElement('div');
+    tableDiv.className = 'table-list';
+    tableDiv.id = `tables-${db}`;
+    tableDiv.style.display = 'none';
+    list.appendChild(tableDiv);
+  });
+}
+
+function updateTableList(rows, col) {
+  if (!state.currentDb) return;
+  const tables = rows.map(r => r[col]);
+  const list = document.getElementById(`tables-${state.currentDb}`);
+  if (!list) return;
+  list.innerHTML = '';
+  list.style.display = '';
+  tables.forEach(t => {
+    const div = document.createElement('div');
+    div.className = 'table-item';
+    div.innerHTML = `<span>⊞</span><span>${escHtml(t)}</span><button class="btn btn-sm btn-icon table-select-btn" title="SELECT" onclick="event.stopPropagation(); runTableSelect('${escHtml(t)}')">→</button>`;
+    list.appendChild(div);
+  });
+}
+
+function highlightActiveDb(db) {
+  document.querySelectorAll('.db-item').forEach(el => el.classList.remove('active'));
+  const el = document.getElementById(`db-${db}`);
+  if (el) el.classList.add('active');
+}
+
+function runTableSelect(table) {
+  document.getElementById('cmdInput').value = `SELECT * FROM \`${table}\` LIMIT 50;`;
+  autoResize(document.getElementById('cmdInput'));
+  document.getElementById('cmdInput').focus();
+}
+
+// ─── EXPORT ───────────────────────────────────────────────────────────────────
+function exportResults() {
+  if (!state.lastResults || !state.lastResults.rows) {
+    printLine('warn', '  Keine Ergebnisse zum Exportieren vorhanden.');
+    return;
+  }
+  const { columns, rows } = state.lastResults;
+  const csv = [columns.join(','), ...rows.map(r => columns.map(c => JSON.stringify(r[c] ?? '')).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `export_${Date.now()}.csv`;
+  a.click();
+  printLine('success', '✓ Ergebnisse als CSV exportiert.');
+}
+
+// ─── BLOCKS ───────────────────────────────────────────────────────────────────
+function saveBlocks() {
+  localStorage.setItem('mysql_blocks', JSON.stringify(state.blocks));
+}
+
+function renderBlocks() {
+  const list = document.getElementById('blockList');
+  const empty = document.getElementById('blockEmpty');
+  list.querySelectorAll('.block-card').forEach(el => el.remove());
+
+  if (state.blocks.length === 0) {
+    empty.style.display = '';
+    return;
+  }
+  empty.style.display = 'none';
+  state.blocks.forEach((b, i) => {
+    const card = document.createElement('div');
+    card.className = 'block-card';
+    card.innerHTML = `
+      <div class="block-card-header" onclick="runBlock(${i})">
+        <div>
+          <div class="block-name">${escHtml(b.name)}</div>
+          ${b.desc ? `<div style="font-size:10px;color:var(--text-dim);margin-top:2px;">${escHtml(b.desc)}</div>` : ''}
+        </div>
+        <div class="block-actions" onclick="event.stopPropagation()">
+          <button class="btn btn-sm btn-icon" title="Ausführen" onclick="runBlock(${i})">▶</button>
+          <button class="btn btn-sm btn-icon" title="In Terminal laden" onclick="loadBlock(${i})">↓</button>
+          <button class="btn btn-sm btn-icon" title="Bearbeiten" onclick="openEdit(${i})">✎</button>
+          <button class="btn btn-sm btn-icon btn-danger" title="Löschen" onclick="deleteBlock(${i})">✕</button>
+        </div>
+      </div>
+      <div class="block-preview">${escHtml(b.cmd)}</div>
+    `;
+    list.appendChild(card);
+  });
+}
+
+function toggleAddBlock() {
+  const form = document.getElementById('blockAddForm');
+  form.classList.toggle('hidden');
+  if (!form.classList.contains('hidden')) document.getElementById('bName').focus();
+}
+
+function saveBlock() {
+  const name = document.getElementById('bName').value.trim();
+  const cmd  = document.getElementById('bCmd').value.trim();
+  if (!name) { document.getElementById('bName').focus(); return; }
+  if (!cmd)  { document.getElementById('bCmd').focus(); return; }
+  const block = { id: Date.now(), name, desc: document.getElementById('bDesc').value.trim(), cmd };
+  state.blocks.push(block);
+  saveBlocks();
+  renderBlocks();
+  document.getElementById('bName').value = '';
+  document.getElementById('bDesc').value = '';
+  document.getElementById('bCmd').value = '';
+  toggleAddBlock();
+  printLine('success', `✓ Baustein "${name}" gespeichert.`);
+}
+
+function runBlock(i) {
+  const b = state.blocks[i];
+  if (!b) return;
+  document.getElementById('cmdInput').value = b.cmd;
+  autoResize(document.getElementById('cmdInput'));
+  runCommand();
+}
+
+function loadBlock(i) {
+  const b = state.blocks[i];
+  if (!b) return;
+  document.getElementById('cmdInput').value = b.cmd;
+  autoResize(document.getElementById('cmdInput'));
+  document.getElementById('cmdInput').focus();
+  printLine('result', `  Baustein "${b.name}" ins Terminal geladen.`);
+}
+
+function deleteBlock(i) {
+  const b = state.blocks[i];
+  if (!b || !confirm(`Baustein "${b.name}" löschen?`)) return;
+  state.blocks.splice(i, 1);
+  saveBlocks();
+  renderBlocks();
+  printLine('warn', `  Baustein "${b.name}" gelöscht.`);
+}
+
+// ─── EDIT MODAL ───────────────────────────────────────────────────────────────
+function openEdit(i) {
+  state.editingBlockId = i;
+  const b = state.blocks[i];
+  document.getElementById('eName').value = b.name;
+  document.getElementById('eDesc').value = b.desc || '';
+  document.getElementById('eCmd').value  = b.cmd;
+  document.getElementById('editModal').classList.add('open');
+}
+
+function closeEdit() {
+  document.getElementById('editModal').classList.remove('open');
+  state.editingBlockId = null;
+}
+
+function updateBlock() {
+  const i = state.editingBlockId;
+  if (i === null) return;
+  const name = document.getElementById('eName').value.trim();
+  const cmd  = document.getElementById('eCmd').value.trim();
+  if (!name || !cmd) return;
+  state.blocks[i] = { ...state.blocks[i], name, desc: document.getElementById('eDesc').value.trim(), cmd };
+  saveBlocks();
+  renderBlocks();
+  closeEdit();
+  printLine('success', `✓ Baustein "${name}" aktualisiert.`);
+}
+
+// Close modal on overlay click
+document.getElementById('editModal').onclick = function(e) {
+  if (e.target === this) closeEdit();
+};
+</script>
+</body>
+</html>
