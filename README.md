@@ -1,3 +1,6 @@
+<img width="1598" height="915" alt="Bildschirmfoto 2026-06-22 um 15 56 34" src="https://github.com/user-attachments/assets/01af8277-70b2-4857-b22f-a277ba664e6a" />
+
+
 # MySQL Query Tool
 
 Lokale Web-App für MySQL-Abfragen. Minimalistisches Dark-Mode-Interface.
